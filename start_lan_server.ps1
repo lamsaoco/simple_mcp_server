@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    One-click launcher for team-brain-mcp LAN server (streamable-http).
+    One-click launcher for team-brain-mcp LAN server (streamable-http) via uv.
 .DESCRIPTION
     Auto-runs setup.ps1 if needed, detects local LAN IPv4 address, sets a safe
     OFFICE_ALLOWED_ROOTS sandbox directory, prints client JSON, and starts HTTP server.
@@ -15,9 +15,26 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path $PSScriptRoot).Path
 Set-Location $RepoRoot
 
-$VenvExe = Join-Path $RepoRoot ".venv\Scripts\team-brain-mcp.exe"
-if (-not (Test-Path $VenvExe)) {
+function Resolve-UvPath {
+    $cmd = Get-Command uv -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Links\uv.exe",
+        "$env:USERPROFILE\.local\bin\uv.exe",
+        "$env:USERPROFILE\.cargo\bin\uv.exe"
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path $p)) { return $p }
+    }
+    $pkg = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter "uv.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pkg) { return $pkg.FullName }
+    return $null
+}
+
+$UvExe = Resolve-UvPath
+if (-not $UvExe -or -not (Test-Path (Join-Path $RepoRoot ".venv\Scripts\team-brain-mcp.exe"))) {
     & (Join-Path $RepoRoot "setup.ps1") -SkipTests
+    $UvExe = Resolve-UvPath
 }
 
 $ActiveDataDir = if ($DataDir) { (Resolve-Path $DataDir).Path } else { $RepoRoot }
@@ -35,7 +52,7 @@ try {
     if ($detected) { $lanIp = $detected }
 } catch {}
 
-Write-Host "=== Starting team-brain-mcp LAN Server ===" -ForegroundColor Cyan
+Write-Host "=== Starting team-brain-mcp LAN Server (uv) ===" -ForegroundColor Cyan
 Write-Host "Data Dir            : $ActiveDataDir"
 Write-Host "OFFICE_ALLOWED_ROOTS: $($env:OFFICE_ALLOWED_ROOTS)"
 Write-Host "Client MCP URL      : http://${lanIp}:${Port}/mcp" -ForegroundColor Green
@@ -53,4 +70,4 @@ Write-Host "Team member JSON config:" -ForegroundColor Yellow
 "@ | Write-Host -ForegroundColor Yellow
 Write-Host ""
 
-& $VenvExe --transport streamable-http --host 0.0.0.0 --port $Port --data-dir $ActiveDataDir
+& $UvExe run --no-sync team-brain-mcp --transport streamable-http --host 0.0.0.0 --port $Port --data-dir $ActiveDataDir

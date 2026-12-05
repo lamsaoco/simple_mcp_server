@@ -64,7 +64,8 @@
 team-brain-mcp/
 ├── .gitignore                 # Loại trừ dữ liệu nội bộ, .cache/, .venv/, file Office
 ├── pyproject.toml             # Đóng gói hatchling, dependencies & script CLI
-├── setup.bat / setup.ps1      # Cài đặt 1-click tự động & in sẵn JSON cấu hình IDE
+├── uv.lock                    # Khóa phiên bản phụ thuộc đồng nhất cho cả team
+├── setup.bat / setup.ps1      # Tự cài uv + chạy uv sync + in JSON cấu hình IDE
 ├── start_lan_server.bat/.ps1  # Khởi chạy 1-click LAN Server (tự dò IP & sandbox)
 ├── README.md                  # Tài liệu hướng dẫn chi tiết
 ├── src/
@@ -98,10 +99,10 @@ cd team-brain-mcp
 .\setup.bat
 ```
 Script sẽ **tự động làm toàn bộ từ A–Z** (và tự vượt qua lỗi ExecutionPolicy của Windows PowerShell):
-1. Kiểm tra Python `>= 3.10`.
-2. Tạo `.venv` và cài đặt toàn bộ gói phụ thuộc (`mcp`, `pyyaml`, `python-docx`, `openpyxl`, `python-pptx`, `pytest`).
+1. Kiểm tra **`uv`** (nếu máy chưa có, **tự cài `uv` qua `winget`** — `uv` sẽ tự quản lý Python `>= 3.10` và `.venv`).
+2. Chạy `uv sync --extra dev` cài đặt đồng bộ toàn bộ gói phụ thuộc theo `uv.lock`.
 3. Tự tạo thư mục `knowledge_base/` & `skills/` (nếu chưa có) và dựng sẵn `.cache\team_brain.db`.
-4. Chạy bộ kiểm thử `pytest` xác nhận mọi thứ hoạt động chuẩn.
+4. Chạy bộ kiểm thử `uv run pytest` xác nhận mọi thứ hoạt động chuẩn.
 5. Tự động in ra đoạn JSON cấu hình đã điền sẵn đúng đường dẫn trên máy bạn — chỉ việc copy dán vào Antigravity / Cursor / Claude Code / VS Code.
 
 *(Nếu muốn chạy thành **1 Server chung cho cả team trong mạng LAN**, chỉ cần chạy `.\start_lan_server.bat` — script tự cài đặt nếu thiếu, tự dò địa chỉ IPv4 LAN, tự tạo thư mục `.\outputs` làm `OFFICE_ALLOWED_ROOTS`, và in sẵn URL `http://<IP-LAN>:8765/mcp`).*
@@ -118,18 +119,17 @@ cd team-brain-mcp
 ```
 *(Nếu không dùng Git, chỉ cần copy toàn bộ thư mục dự án từ máy chủ nội bộ về máy).*
 
-### Bước 2: Kiểm tra Python & Cài đặt môi trường
-Yêu cầu **Python `>= 3.10`** (đã kiểm chứng trên Python 3.12 + SQLite 3.49.1).
+### Bước 2: Cài đặt môi trường bằng `uv` (Khuyên dùng)
+`uv` tự động tạo `.venv`, tải đúng Python `>= 3.10` (nếu máy thiếu) và cài đặt đồng bộ theo `uv.lock`:
 
-- **Cách 1: Dùng `venv` + `pip` (Windows PowerShell — khuyên dùng nếu chưa cài `uv`):**
-  ```powershell
-  python --version
-  python -m venv .venv
-  .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-  ```
-- **Cách 2: Dùng `uv` (nếu máy đã cài `uv`):**
+- **Cách 1: Dùng `uv` (nhanh hơn 10–50x so với `pip`):**
   ```powershell
   uv sync --extra dev
+  ```
+- **Cách 2: Dùng `venv` + `pip` truyền thống (dự phòng nếu không dùng `uv`):**
+  ```powershell
+  python -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
   ```
 
 ### Bước 3: Nạp dữ liệu `knowledge_base/` & `skills/` nội bộ
@@ -157,10 +157,9 @@ Luôn lọc theo khóa phân vùng và tránh bọc hàm lên cột ngày tháng
 ### Bước 4: Chạy kiểm thử & Kiểm tra CLI
 Xác nhận toàn bộ module chạy ổn định trước khi gắn vào IDE:
 ```powershell
-.\.venv\Scripts\pytest.exe -v
-.\.venv\Scripts\team-brain-mcp.exe --help
+uv run pytest -v
+uv run team-brain-mcp --help
 ```
-*(Hoặc `uv run pytest -v` / `uv run team-brain-mcp --help` nếu dùng `uv`).*
 
 ### Bước 5: Kết nối vào AI Client (Antigravity / Cursor / Claude Code / VS Code)
 1. Chọn **Kịch bản A** (chạy `stdio` trên máy cá nhân) hoặc **Kịch bản B** (trỏ vào Server `streamable-http` chung của team trong mạng LAN) ở **Mục 6** bên dưới.
@@ -205,16 +204,16 @@ team-brain-mcp [--transport {stdio,streamable-http}]
 
 ## 6. Các kịch bản triển khai & Cấu hình MCP Client
 
-### Kịch bản A: Chạy Local `stdio` trên máy cá nhân (Hoặc trỏ tới Shared Folder LAN)
+### Kịch bản A: Chạy Local `stdio` trên máy cá nhân (Dùng `uv` hoặc `uvx`)
 Phù hợp khi làm việc cá nhân hoặc cả team dùng chung một thư mục tài liệu trên ổ mạng nội bộ mà không cần dựng server riêng.
 
-Cấu hình cho **Antigravity / Cursor / Claude Code / VS Code**:
+- **Cách A1 (Chạy từ thư mục đã clone — khuyên dùng):**
 ```json
 {
   "mcpServers": {
     "team-brain-mcp": {
-      "command": "e:\\AntiGravity_WorkSpaces\\PTSP_MCP\\team-brain-mcp\\.venv\\Scripts\\team-brain-mcp.exe",
-      "args": ["--transport", "stdio"],
+      "command": "uv",
+      "args": ["--directory", "e:\\AntiGravity_WorkSpaces\\PTSP_MCP\\team-brain-mcp", "run", "team-brain-mcp", "--transport", "stdio"],
       "env": {
         "KB_DATA_DIR": "e:\\AntiGravity_WorkSpaces\\PTSP_MCP\\team-brain-mcp",
         "KB_SYNC_INTERVAL": "15"
@@ -223,15 +222,29 @@ Cấu hình cho **Antigravity / Cursor / Claude Code / VS Code**:
   }
 }
 ```
-*(Nếu dùng ổ mạng dùng chung, đổi `KB_DATA_DIR` thành `\\\\fileserver\\TeamShare\\team-brain-data` và có thể đặt `KB_DB_PATH` về ổ local `C:\\Users\\<User>\\.cache\\team_brain.db` để truy vấn cực nhanh).*
+- **Cách A2 (Chạy trực tiếp qua `uvx` từ GitHub — không cần tự clone hay tạo `.venv`):**
+```json
+{
+  "mcpServers": {
+    "team-brain-mcp": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/lamsaoco/simple_mcp_server.git", "team-brain-mcp"],
+      "env": {
+        "KB_DATA_DIR": "D:\\TeamBrainData"
+      }
+    }
+  }
+}
+```
+*(Nếu dùng ổ mạng dùng chung, đổi `KB_DATA_DIR` thành `\\\\fileserver\\TeamShare\\team-brain-data`; server tự động chuyển cache SQLite về máy local).*
 
 ### Kịch bản B: Chạy 1 Server tập trung trong mạng LAN (`streamable-http`)
 Phù hợp triển khai cho cả team: chỉ cần chạy trên **1 máy chủ nội bộ**, các thành viên không cần cài Python, không cần clone file về máy.
 
-Khởi chạy trên máy chủ LAN (khóa quyền ghi Office vào 1 thư mục xuất chung):
+Khởi chạy trên máy chủ LAN (hoặc chạy nhanh `.\start_lan_server.bat`):
 ```powershell
 $env:OFFICE_ALLOWED_ROOTS = "D:\TeamOutputs"
-.\.venv\Scripts\team-brain-mcp.exe `
+uv run team-brain-mcp `
   --transport streamable-http `
   --host 0.0.0.0 `
   --port 8765 `

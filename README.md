@@ -361,15 +361,64 @@ Bạn có thể mở trực tiếp file `.cache/team_brain.db` bằng **DBeaver*
 
 ---
 
-## 9. Quy chuẩn viết tài liệu Markdown (`knowledge_base/` & `skills/`)
+## 9. Quy chuẩn tổ chức dữ liệu & viết tài liệu Markdown (`knowledge_base/` & `skills/`)
 
-Để công cụ search và GraphRAG hoạt động hiệu quả nhất, mỗi file `.md` nên tuân theo mẫu:
+Để công cụ tìm kiếm, trích xuất code mẫu và GraphRAG hoạt động đồng nhất khi các team hoặc AI Agent tự nạp tri thức mới, kho dữ liệu cần tuân theo **quy chuẩn cây danh mục**, **quy tắc đặt tên** và **chuẩn Markdown** dưới đây.
 
-```markdown
+### 9.1. Quy chuẩn cây danh mục (`knowledge_base/` & `skills/`)
+
+Server chỉ lập chỉ mục các file `.md` nằm trong hai thư mục gốc là `knowledge_base/` (`category = knowledge_base`) và `skills/` (`category = skills`):
+
+```text
+<KB_DATA_DIR>/
+├── knowledge_base/                  # Tri thức tham chiếu tĩnh (kiến trúc, quy chuẩn, đặc tả)
+│   ├── architecture/                # Kiến trúc hệ thống, luồng dữ liệu, cơ chế đấu nối, vòng đời xử lý
+│   ├── modules/                     # Bản đồ nghiệp vụ theo phân hệ (khuyên dùng thêm 00_module_map.md)
+│   │   ├── 00_module_map.md         # Mục lục tổng hợp: phân hệ <-> bảng/dịch vụ chính <-> mã chứng từ
+│   │   ├── 03_purchasing.md         # Đặc tả từng phân hệ (cây chức năng, chứng từ, danh mục, báo cáo)
+│   │   └── ...
+│   ├── layout/                      # Đặc tả giao diện, cấu trúc form/XML/JSON UI, màn hình duyệt & báo cáo
+│   ├── standards/                   # Quy ước đặt tên bảng/cột/hàm/view, chuẩn hiệu năng, lỗi thường gặp (gotchas)
+│   └── testing/                     # Mẫu kịch bản kiểm thử (selftest), quy chuẩn bàn giao kết quả test
+└── skills/                          # Quy trình thao tác chuẩn (Playbook nhiều bước cho AI Agent)
+    ├── office/                      # Kỹ năng tạo/sửa Word, Excel, PowerPoint dùng chung
+    └── <domain>/                    # Kỹ năng chuyên biệt theo hệ thống/dự án (ví dụ: debug SQL, tạo test data...)
+```
+
+**Nguyên tắc phân loại nhanh giữa `knowledge_base/` và `skills/`:**
+
+| Thư mục | Bản chất nội dung | Khi nào đặt file vào đây? |
+|---|---|---|
+| `knowledge_base/architecture/` | **Tại sao & Tổng thể** | Sơ đồ liên kết nhiều lớp, vòng đời dữ liệu, cơ chế phân quyền/duyệt, danh mục bảng gốc. |
+| `knowledge_base/modules/` | **Bản đồ nghiệp vụ** | Chi tiết từng phân hệ/module nghiệp vụ: cây menu chức năng, chứng từ, bảng nguồn, báo cáo. |
+| `knowledge_base/layout/` | **Cấu trúc hiển thị** | Đặc tả thẻ cấu hình giao diện, control, quy tắc binding/validation trên form hoặc báo cáo. |
+| `knowledge_base/standards/` | **Quy chuẩn & Bẫy lỗi** | Naming convention, quy tắc tối ưu truy vấn, lưu ý đóng gói nâng cấp, các gotcha dễ sai. |
+| `knowledge_base/testing/` | **Mẫu kiểm thử** | Template self-test, checklist nghiệm thu, quy chuẩn trình bày bằng chứng kiểm thử. |
+| `skills/<domain>/` | **Làm như thế nào (How-to)** | Hướng dẫn từng bước để Agent thực thi một tác vụ cụ thể (kèm lệnh mẫu, điều kiện tiên quyết, verify). |
+
+### 9.2. Quy tắc đặt tên file & liên kết đồ thị (GraphRAG)
+
+1. **Mã hóa & định dạng tên file:**
+   - Dùng bảng mã **UTF-8** (không cần BOM), đuôi `.md`.
+   - Tên file viết **tiếng Anh hoặc tiếng Việt không dấu**, chữ thường, dùng `snake_case` cho `knowledge_base/` (ví dụ `table_conventions.md`, `03_purchasing.md`) và `kebab-case` cho `skills/` (ví dụ `pg-debugger.md`, `excel-toolkit.md`).
+2. **Tên file (stem) phải duy nhất trên toàn kho:**
+   - Engine lập bản đồ phân giải tự động theo tên file không đuôi (`Path(doc_id).stem`). Khi stem là duy nhất, mọi liên kết ngắn như `[[table_conventions]]` hoặc `related_to: [table_conventions]` sẽ được nối chính xác hai chiều.
+   - Nếu bắt buộc có hai file trùng tên ở hai thư mục khác nhau, phải ghi **đường dẫn tương đối đầy đủ** tính từ gốc (ví dụ `knowledge_base/standards/conventions.md`).
+3. **Nối mạng tri thức có chủ đích:**
+   - Tài liệu trong `modules/` nên trỏ `related_to` về các file nền tảng trong `architecture/` và các phân hệ liên quan đầu-cuối (ví dụ: Mua hàng ↔ Kho ↔ Kế toán).
+   - Tài liệu trong `skills/` nên khai báo `depends_on` / `related_to` tới các file quy chuẩn trong `standards/` hoặc `architecture/` để Agent tự kéo ngữ cảnh khi gọi `get_related`.
+
+### 9.3. Chuẩn YAML Frontmatter & cấu trúc Heading tối ưu cho Search
+
+Để `search_knowledge`, `get_chunk` và `search_code_examples` đạt độ chính xác cao nhất, mỗi file `.md` nên tuân theo mẫu:
+
+````markdown
 ---
 title: "Tiêu đề ngắn gọn, chứa từ khóa chính"
 summary: "Tóm tắt 1-2 câu mục đích và phạm vi của tài liệu."
 tags: [postgresql, standards, performance]
+keywords: [từ khóa đặc thù tiếng Việt, tên bảng hoặc mã nghiệp vụ riêng]
+aliases: [tu khoa khong dau, ten goi khac]
 depends_on: [table_conventions]
 related_to: [view_conventions]
 ---
@@ -377,13 +426,25 @@ related_to: [view_conventions]
 # Tiêu đề tài liệu
 
 ## 1. Mục tiêu & Quy tắc
-Viết rõ ràng theo từng mục `##` / `###`. Tham chiếu tới tài liệu khác bằng `[[view_conventions]]`.
+Viết rõ ràng theo từng mục `##` / `###` để bộ tách chunk tạo đúng `doc_id#slug`.
+Tham chiếu tới tài liệu khác bằng `[[view_conventions]]`.
 
 ```sql
--- Đặt code mẫu chuẩn trong fenced code block có gắn đúng tên ngôn ngữ (sql, xml, python...)
+-- Đặt code mẫu chuẩn trong fenced code block có gắn đúng tên ngôn ngữ (sql, xml, python, powershell...)
 SELECT 1;
 ```
-```
+````
+
+**Lưu ý tối ưu chỉ mục tìm kiếm:**
+- **`tags` vs `keywords`/`aliases`:** `tags` dùng cho phân loại tổng quát; `keywords` và `aliases` được ghép trực tiếp vào từng chunk để tăng khả năng khớp từ khóa tiếng Việt không dấu hoặc tên gọi nghiệp vụ đặc thù. **Chỉ gắn từ khóa đặc trưng của tài liệu đó**, tránh nhồi các từ khóa chung chung (như `sql`, `xml`, `layout`, `trigger`) vào quá nhiều file gây loãng thứ hạng tìm kiếm.
+- **Tách mục `##` / `###` hợp lý:** Mỗi mục con sẽ thành 1 chunk độc lập (`doc_id#slug`). Giữ độ dài mỗi mục vừa phải, tiêu đề mô tả rõ nội dung để `Heading Boost` phát huy tác dụng.
+- **Gắn ngôn ngữ cho code block:** Luôn ghi rõ thẻ ngôn ngữ sau dấu ```` ``` ```` (`sql`, `xml`, `powershell`, `python`...) để `search_code_examples(..., lang="...")` lọc chính xác.
+
+### 9.4. Gợi ý Prompt để AI Agent tự nạp & phân loại dữ liệu đúng chuẩn
+
+Khi giao cho AI Agent của team khác tự động trích xuất hoặc biên tập tài liệu mới vào kho tri thức, có thể dùng trực tiếp mẫu prompt sau:
+
+> *Hãy tổ chức và ghi các tài liệu Markdown vào đúng cây danh mục chuẩn của `team-brain-mcp` (`knowledge_base/{architecture,modules,layout,standards,testing}/` cho tri thức tham chiếu và `skills/<domain>/` cho quy trình thao tác). Đảm bảo tên file không dấu, stem duy nhất trên toàn kho; mỗi file có đầy đủ YAML frontmatter (`title`, `summary`, `tags`, `keywords`, `aliases`, `related_to`/`depends_on`) chỉ chứa từ khóa đặc thù của chủ đề đó; chia section rõ theo `##`/`###`, gắn `[[wikilink]]` liên kết tài liệu liên quan và khai báo đúng ngôn ngữ cho mọi fenced code block. Sau khi ghi xong, kiểm tra lại tìm kiếm bằng `search_knowledge` và `get_related`.*
 
 ---
 

@@ -260,3 +260,35 @@ def test_resolve_db_path_falls_back_on_unc_path() -> None:
     assert ".cache" in resolved.parts
     assert resolved.name == "team_brain.db"
     assert not str(resolved).startswith("\\\\")
+
+
+def test_frontmatter_keywords_and_aliases_improve_search(tmp_path: Path) -> None:
+    """Verify keywords and aliases in YAML frontmatter are indexed for natural-language queries."""
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir(parents=True)
+    (kb / "tuning.md").write_text(
+        """---
+title: "SQL Partition Guide"
+summary: "Best practices for partitioned tables."
+tags: [sql, partition]
+keywords: [chạy lâu, quét nhiều bảng con]
+aliases: [slow query fix]
+---
+
+# SQL Partition Guide
+
+## Pruning
+Filter directly on the partition key.
+""",
+        encoding="utf-8",
+    )
+
+    idx = Indexer()
+    idx.rebuild(tmp_path)
+    hits_vi = idx.search_chunks("truy vấn chạy quá lâu do quét nhiều bảng con")
+    assert hits_vi
+    assert hits_vi[0]["doc_id"] == "knowledge_base/tuning.md"
+
+    hits_en = idx.search_chunks("slow query fix")
+    assert hits_en
+    assert hits_en[0]["doc_id"] == "knowledge_base/tuning.md"

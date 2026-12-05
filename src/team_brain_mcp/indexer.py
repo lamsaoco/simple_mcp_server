@@ -334,7 +334,7 @@ def _build_fts_queries(query: str) -> tuple[str, str]:
 class Indexer:
     """Persistent or in-memory SQLite FTS5 + Code Sample + GraphRAG indexer."""
 
-    SCHEMA_VERSION = "2"
+    SCHEMA_VERSION = "3"
 
     def __init__(self, db_path: Path | str | None = ":memory:") -> None:
         self.db_path_str = ":memory:" if db_path is None else str(db_path)
@@ -512,6 +512,9 @@ class Indexer:
                 summary = str(meta.get("summary") or "").strip()
                 tags_list = _ensure_list(meta.get("tags"))
                 tags_str = ", ".join(tags_list)
+                extra_kw = _ensure_list(meta.get("keywords")) + _ensure_list(meta.get("aliases"))
+                chunk_tags_list = list(dict.fromkeys(tags_list + extra_kw))
+                chunk_tags_str = ", ".join(chunk_tags_list)
 
                 if not summary:
                     for line in body.splitlines():
@@ -535,7 +538,7 @@ class Indexer:
                 for wiki_target in WIKILINK_RE.findall(body):
                     pending_edges.append((doc_id, wiki_target, "mentions"))
 
-                chunks, code_samples = _split_markdown_chunks(doc_id, category, title, tags_str, body)
+                chunks, code_samples = _split_markdown_chunks(doc_id, category, title, chunk_tags_str, body)
                 for ch in chunks:
                     cur.execute(
                         """
@@ -738,14 +741,22 @@ class Indexer:
 
             concept_hits = 0
             heading_hits = 0
-            exact_tech_hits = 0
+            exact_tech_hits = 0.0
             for alts, is_tech in concept_groups:
                 if any(alt in full_norm for alt in alts):
                     concept_hits += 1
                 if any(alt in heading_norm for alt in alts):
                     heading_hits += 1
                 if is_tech and any(alt in content_norm or alt in heading_norm for alt in alts):
-                    exact_tech_hits += 1
+                    max_hits = max(
+                        (
+                            content_norm.count(alt) + 2 * heading_norm.count(alt)
+                            for alt in alts
+                            if len(alt) >= 4
+                        ),
+                        default=1,
+                    )
+                    exact_tech_hits += 1.0 + 0.35 * min(3, max(0, max_hits - 1))
 
             coverage_ratio = concept_hits / total_concepts
             # Penalize very short intro stubs when the document has detailed subsections.
@@ -772,7 +783,23 @@ class Indexer:
             )
 
         reranked.sort(key=lambda item: item["score"], reverse=True)
-        return reranked[:safe_limit]
+        # Cap chunks per document on the first pass so one doc cannot crowd out other hits.
+        selected: list[dict[str, Any]] = []
+        overflow: list[dict[str, Any]] = []
+        doc_counts: dict[str, int] = {}
+        for item in reranked:
+            did = str(item["doc_id"])
+            count = doc_counts.get(did, 0)
+            if count < 2:
+                selected.append(item)
+                doc_counts[did] = count + 1
+            else:
+                overflow.append(item)
+            if len(selected) >= safe_limit:
+                break
+        if len(selected) < safe_limit and overflow:
+            selected.extend(overflow[: safe_limit - len(selected)])
+        return selected[:safe_limit]
 
     def search_fts(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
         """Alias returning document/chunk matches for backward compatibility."""

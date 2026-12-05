@@ -1,0 +1,38 @@
+# === Python & Virtual Environments ===
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.env
+.env.*
+
+# === Persistent SQLite Index & WAL Files ===
+.cache/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# === Internal BRAVO Knowledge Base, Skills, Scripts & Evals ===
+knowledge_base/
+skills/bravo/
+scripts/layout_zip_tool.py
+tests/test_search_eval.py
+*bravo*
+*Bravo*
+*BRAVO*
+
+# === Generated & Exported Internal Artifacts ===
+layouts_xml/
+outputs/
+*.sql
+*.xml
+*.docx
+*.xlsx
+*.pptx

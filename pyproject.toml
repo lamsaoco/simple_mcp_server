@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "team-brain-mcp"
+version = "0.1.0"
+description = "On-premise Team Knowledge Base & Skills MCP server with Chunked FTS5, Code Search, and GraphRAG."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.9.0",
+    "pyyaml>=6.0",
+    "python-docx>=1.1.0",
+    "openpyxl>=3.1.0",
+    "python-pptx>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+team-brain-mcp = "team_brain_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/team_brain_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

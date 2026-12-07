@@ -292,3 +292,85 @@ Filter directly on the partition key.
     hits_en = idx.search_chunks("slow query fix")
     assert hits_en
     assert hits_en[0]["doc_id"] == "knowledge_base/tuning.md"
+
+
+def test_vietnamese_bigram_phrase_and_word_boundary_ranking(tmp_path: Path) -> None:
+    """Short Vietnamese syllables stay word-exact and adjacent bigrams outrank scattered matches."""
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir(parents=True)
+    (kb / "esign_guide.md").write_text(
+        """---
+title: "Quy trình Ký số và Chứng thư số"
+tags: [security, esign]
+aliases:
+  - luồng ký số chứng thư số
+---
+
+## Thiết lập ký số
+Quy trình ký số và cấp chứng thư số cá nhân trước khi ký tài liệu.
+""",
+        encoding="utf-8",
+    )
+    (kb / "revenue_report.md").write_text(
+        """---
+title: "Báo cáo doanh thu"
+tags: [reports, revenue]
+---
+
+## So sánh doanh thu kỳ trước
+Báo cáo so sánh theo kỳ và chứng từ nguồn source để kiểm tra chung.
+""",
+        encoding="utf-8",
+    )
+
+    idx = Indexer()
+    idx.rebuild(tmp_path)
+    hits = idx.search_chunks("luong ky so chung thu so", limit=3)
+    assert hits
+    assert hits[0]["doc_id"] == "knowledge_base/esign_guide.md"
+
+
+def test_duplicate_heading_diversity_and_compact_tags(tmp_path: Path) -> None:
+    """Shared headings do not crowd out distinct hits and returned tags stay compact."""
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir(parents=True)
+    for mod_name in ("mod_a", "mod_b", "mod_c"):
+        (kb / f"{mod_name}.md").write_text(
+            f"""---
+title: "Module {mod_name}"
+tags: [{mod_name}, catalog]
+keywords: [extra_kw_1, extra_kw_2]
+aliases: [extra_alias_1]
+---
+
+## Shared Catalog
+Màn hình danh mục vật tư dùng chung cho nhiều phân hệ.
+""",
+            encoding="utf-8",
+        )
+    (kb / "special_flow.md").write_text(
+        """---
+title: "Special Workflow"
+tags: [workflow]
+keywords: [special_search_token]
+aliases: [quy trình đặc thù]
+---
+
+## Special Workflow
+Luồng xử lý danh mục vật tư riêng cho kiểm kê chuyên sâu.
+""",
+        encoding="utf-8",
+    )
+
+    idx = Indexer()
+    idx.rebuild(tmp_path)
+    hits = idx.search_chunks("danh mục vật tư", limit=2)
+    headings = [h["heading"] for h in hits]
+    assert "Special Workflow" in headings
+    assert headings.count("Shared Catalog") == 1
+    for h in hits:
+        assert "extra_kw_" not in h["tags"]
+        assert "extra_alias_" not in h["tags"]
+    kw_hits = idx.search_chunks("special_search_token", limit=2)
+    assert kw_hits
+    assert kw_hits[0]["doc_id"] == "knowledge_base/special_flow.md"

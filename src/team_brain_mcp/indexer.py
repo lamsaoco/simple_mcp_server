@@ -250,16 +250,16 @@ def _is_technical_token(raw_tok: str) -> bool:
     return False
 
 
-def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]]]:
-    """Build FTS5 AND/OR queries plus concept groups for coverage-based reranking.
+def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]], list[str]]:
+    """Build FTS5 AND/OR queries, concept groups, and bigrams for coverage reranking.
 
     Returns:
-        (and_query, or_query, concept_groups) where each concept group is
+        (and_query, or_query, concept_groups, bigrams) where each concept group is
         (list_of_normalized_alternatives, is_technical_identifier).
     """
     raw_tokens = TOKEN_RE.findall(query)
     if not raw_tokens:
-        return "", "", []
+        return "", "", [], []
 
     norm_query = normalize_vi(query)
 
@@ -267,6 +267,11 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
     kept_tokens = [tok for tok in raw_tokens if normalize_vi(tok) not in VI_STOPWORDS]
     if not kept_tokens:
         kept_tokens = raw_tokens
+
+    norm_kept = [normalize_vi(tok) for tok in kept_tokens if normalize_vi(tok)]
+    bigrams = list(
+        dict.fromkeys(f"{norm_kept[i]} {norm_kept[i + 1]}" for i in range(len(norm_kept) - 1))
+    )
 
     word_groups: list[str] = []
     concept_groups: list[tuple[list[str], bool]] = []
@@ -283,7 +288,10 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
                 if variant and variant not in seen_local:
                     seen_local.add(variant)
                     escaped = variant.replace('"', '""')
-                    fts_parts.append(f'"{escaped}"*')
+                    # Restrict prefix wildcarding to 4+ chars or technical tokens so short Vietnamese syllables stay exact.
+                    fts_parts.append(
+                        f'"{escaped}"*' if (len(variant) >= 4 or is_tech) else f'"{escaped}"'
+                    )
             if a_norm and a_norm not in norm_alts:
                 norm_alts.append(a_norm)
 
@@ -318,23 +326,23 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
             _add_group(syns, is_tech=True)
 
     if not word_groups:
-        return "", "", []
+        return "", "", [], []
 
     and_query = " AND ".join(word_groups)
     or_query = " OR ".join(word_groups)
-    return and_query, or_query, concept_groups
+    return and_query, or_query, concept_groups, bigrams
 
 
 def _build_fts_queries(query: str) -> tuple[str, str]:
     """Build safe FTS5 MATCH queries (strict AND first, relaxed OR fallback)."""
-    and_q, or_q, _ = _build_query_plan(query)
+    and_q, or_q, _, _ = _build_query_plan(query)
     return and_q, or_q
 
 
 class Indexer:
     """Persistent or in-memory SQLite FTS5 + Code Sample + GraphRAG indexer."""
 
-    SCHEMA_VERSION = "3"
+    SCHEMA_VERSION = "4"
 
     def __init__(self, db_path: Path | str | None = ":memory:") -> None:
         self.db_path_str = ":memory:" if db_path is None else str(db_path)
@@ -385,6 +393,9 @@ class Indexer:
                 tags TEXT NOT NULL,
                 content TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_chunks_doc_id ON chunks(doc_id);
+            CREATE INDEX IF NOT EXISTS idx_chunks_doc_idx ON chunks(doc_id, chunk_index);
 
             CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
                 chunk_id UNINDEXED,
@@ -538,7 +549,8 @@ class Indexer:
                 for wiki_target in WIKILINK_RE.findall(body):
                     pending_edges.append((doc_id, wiki_target, "mentions"))
 
-                chunks, code_samples = _split_markdown_chunks(doc_id, category, title, chunk_tags_str, body)
+                chunks, code_samples = _split_markdown_chunks(doc_id, category, title, tags_str, body)
+                fts_tags_val = f"{chunk_tags_str} {normalize_vi(chunk_tags_str)}"
                 for ch in chunks:
                     cur.execute(
                         """
@@ -567,7 +579,7 @@ class Indexer:
                             ch.category,
                             f"{ch.doc_title} {normalize_vi(ch.doc_title)}",
                             f"{ch.heading} {normalize_vi(ch.heading)}",
-                            f"{ch.tags} {normalize_vi(ch.tags)}",
+                            fts_tags_val,
                             ch.content,
                             normalize_vi(ch.content),
                         ),
@@ -669,7 +681,7 @@ class Indexer:
         limit: int = 5,
     ) -> list[dict[str, Any]]:
         """Search at chunk granularity using FTS5 BM25, Vietnamese folding, and coverage reranking."""
-        and_q, or_q, concept_groups = _build_query_plan(query)
+        and_q, or_q, concept_groups, bigrams = _build_query_plan(query)
         if not and_q:
             return []
 
@@ -682,7 +694,7 @@ class Indexer:
             extra_clauses.append("c.category = ?")
             extra_params.append(category.strip())
         if tag:
-            extra_clauses.append("LOWER(c.tags) LIKE ?")
+            extra_clauses.append("LOWER(chunks_fts.tags) LIKE ?")
             extra_params.append(f"%{tag.strip().lower()}%")
 
         extra_sql = f"AND {' AND '.join(extra_clauses)}" if extra_clauses else ""
@@ -695,10 +707,10 @@ class Indexer:
                 c.doc_title AS title,
                 c.heading,
                 c.tags,
+                chunks_fts.tags AS fts_tags,
                 c.content,
                 snippet(chunks_fts, 6, '[', ']', '...', 24) AS snippet,
-                bm25(chunks_fts, 0.0, 0.0, 0.0, 2.5, 6.0, 3.0, 4.0, 3.5) AS raw_bm25,
-                (SELECT COUNT(*) FROM chunks c2 WHERE c2.doc_id = c.doc_id) AS doc_chunk_count
+                bm25(chunks_fts, 0.0, 0.0, 0.0, 2.5, 6.0, 3.0, 4.0, 3.5) AS raw_bm25
             FROM chunks_fts
             JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id
             WHERE chunks_fts MATCH ?
@@ -723,48 +735,84 @@ class Indexer:
                     seen_ids.add(cid)
                     candidates.append(row)
 
+        if not candidates:
+            return []
+
+        doc_ids = list({str(row["doc_id"]) for row in candidates})
+        placeholders = ",".join("?" for _ in doc_ids)
+        doc_chunk_counts = {
+            str(r["doc_id"]): int(r["cnt"])
+            for r in self.conn.execute(
+                f"SELECT doc_id, COUNT(*) AS cnt FROM chunks WHERE doc_id IN ({placeholders}) GROUP BY doc_id",
+                doc_ids,
+            ).fetchall()
+        }
+
         total_concepts = max(1, len(concept_groups))
         reranked: list[dict[str, Any]] = []
 
         for row in candidates:
             bm25_pos = max(0.1, -float(row["raw_bm25"]))
+            title_norm = normalize_vi(str(row["title"]))
             heading_norm = normalize_vi(str(row["heading"]))
+            fts_tags_norm = normalize_vi(str(row["fts_tags"]))
             content_norm = normalize_vi(str(row["content"]))
-            full_norm = " ".join(
-                [
-                    normalize_vi(str(row["title"])),
-                    heading_norm,
-                    normalize_vi(str(row["tags"])),
-                    content_norm,
-                ]
-            )
+            full_norm = f"{title_norm} {heading_norm} {fts_tags_norm} {content_norm}"
+
+            full_token_list = TOKEN_RE.findall(full_norm)
+            head_token_list = TOKEN_RE.findall(f"{title_norm} {heading_norm} {fts_tags_norm}")
+            full_tokens = set(full_token_list)
+            heading_tokens = set(TOKEN_RE.findall(heading_norm))
+            full_padded = f" {' '.join(full_token_list)} "
+            head_padded = f" {' '.join(head_token_list)} "
 
             concept_hits = 0
             heading_hits = 0
             exact_tech_hits = 0.0
             for alts, is_tech in concept_groups:
-                if any(alt in full_norm for alt in alts):
+                short_non_tech = not is_tech
+                in_full = any(
+                    (alt in full_tokens if (short_non_tech and len(alt) <= 3) else alt in full_norm)
+                    for alt in alts
+                )
+                in_head = any(
+                    (alt in heading_tokens if (short_non_tech and len(alt) <= 3) else alt in heading_norm)
+                    for alt in alts
+                )
+                if in_full:
                     concept_hits += 1
-                if any(alt in heading_norm for alt in alts):
+                if in_head:
                     heading_hits += 1
                 if is_tech and any(alt in content_norm or alt in heading_norm for alt in alts):
                     max_hits = max(
                         (
                             content_norm.count(alt) + 2 * heading_norm.count(alt)
                             for alt in alts
-                            if len(alt) >= 4
+                            if len(alt) >= 4 or is_tech
                         ),
                         default=1,
                     )
                     exact_tech_hits += 1.0 + 0.35 * min(3, max(0, max_hits - 1))
 
+            phrase_body_hits = sum(1 for bg in bigrams if f" {bg} " in full_padded)
+            phrase_head_hits = sum(1 for bg in bigrams if f" {bg} " in head_padded)
+
             coverage_ratio = concept_hits / total_concepts
             # Penalize very short intro stubs when the document has detailed subsections.
-            is_short_stub = len(str(row["content"])) < 150 and int(row["doc_chunk_count"]) > 1
+            is_short_stub = (
+                len(str(row["content"])) < 150
+                and doc_chunk_counts.get(str(row["doc_id"]), 1) > 1
+            )
             stub_factor = 0.72 if is_short_stub else 1.0
 
             final_score = (
-                (bm25_pos + 5.0 * heading_hits + 4.0 * exact_tech_hits)
+                (
+                    bm25_pos
+                    + 5.0 * heading_hits
+                    + 4.0 * exact_tech_hits
+                    + 4.5 * phrase_body_hits
+                    + 5.5 * phrase_head_hits
+                )
                 * (0.25 + 0.75 * coverage_ratio)
                 * stub_factor
             )
@@ -783,16 +831,20 @@ class Indexer:
             )
 
         reranked.sort(key=lambda item: item["score"], reverse=True)
-        # Cap chunks per document on the first pass so one doc cannot crowd out other hits.
+        # Cap chunks per document and repeated headings on pass 1 to maximize diversity.
         selected: list[dict[str, Any]] = []
         overflow: list[dict[str, Any]] = []
         doc_counts: dict[str, int] = {}
+        heading_counts: dict[str, int] = {}
         for item in reranked:
             did = str(item["doc_id"])
-            count = doc_counts.get(did, 0)
-            if count < 2:
+            hkey = normalize_vi(str(item["heading"]))
+            d_cnt = doc_counts.get(did, 0)
+            h_cnt = heading_counts.get(hkey, 0)
+            if d_cnt < 2 and h_cnt < 1:
                 selected.append(item)
-                doc_counts[did] = count + 1
+                doc_counts[did] = d_cnt + 1
+                heading_counts[hkey] = h_cnt + 1
             else:
                 overflow.append(item)
             if len(selected) >= safe_limit:

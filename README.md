@@ -16,7 +16,7 @@
 - [6. Các kịch bản triển khai & Cấu hình MCP Client](#6-các-kịch-bản-triển-khai--cấu-hình-mcp-client)
 - [7. Tài liệu chi tiết 11 MCP Tools](#7-tài-liệu-chi-tiết-11-mcp-tools)
 - [8. Cấu trúc SQLite Database (`.cache/team_brain.db`)](#8-cấu-trúc-sqlite-database-cacheteam_braindb)
-- [9. Luồng xử lý chi tiết & Cơ chế tối ưu (`indexer.py` & `server.py`)](#9-luồng-xử-lý-chi tiết--cơ-chế-tối-ưu-indexerpy--serverpy)
+- [9. Luồng xử lý chi tiết & Cơ chế tối ưu (`indexer.py` & `server.py`)](#9-luồng-xử-lý-chi-tiết--cơ-chế-tối-ưu-indexerpy--serverpy)
   - [9.1. Hướng tiếp cận 1: Giải thích trực quan (Dành cho người không chuyên kỹ thuật)](#91-hướng-tiếp-cận-1-giải-thích-trực-quan-dành-cho-người-không-chuyên-kỹ-thuật)
   - [9.2. Hướng tiếp cận 2: Kiến trúc & Cơ chế tối ưu chuyên sâu (Dành cho Kỹ sư / Developer)](#92-hướng-tiếp-cận-2-kiến-trúc--cơ-chế-tối-ưu-chuyên-sâu-dành-cho-kỹ-sư--developer)
   - [9.3. So sánh hiệu quả tối ưu: `team-brain-mcp` vs. Đọc `.md` thường vs. Dùng thẳng MCP PostgreSQL](#93-so-sánh-hiệu-quả-tối-ưu-team-brain-mcp-vs-đọc-md-thường-vs-dùng-thẳng-mcp-postgresql)

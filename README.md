@@ -4,6 +4,31 @@
 
 ---
 
+## Mục lục
+
+- [1. Tổng quan & Kiến trúc hệ thống](#1-tổng-quan--kiến-trúc-hệ-thống)
+- [2. Tính năng nổi bật](#2-tính-năng-nổi-bật)
+- [3. Cấu trúc thư mục](#3-cấu-trúc-thư-mục)
+- [4. Hướng dẫn sử dụng từ A–Z (Step-by-Step)](#4-hướng-dẫn-sử-dụng-từ-az-step-by-step)
+- [5. Biến môi trường & Tham số CLI](#5-biến-môi-trường--tham-số-cli)
+  - [5.1. Biến môi trường](#51-biến-môi-trường)
+  - [5.2. Tham số CLI (`team-brain-mcp`)](#52-tham-số-cli-team-brain-mcp)
+- [6. Các kịch bản triển khai & Cấu hình MCP Client](#6-các-kịch-bản-triển-khai--cấu-hình-mcp-client)
+- [7. Tài liệu chi tiết 11 MCP Tools](#7-tài-liệu-chi-tiết-11-mcp-tools)
+- [8. Cấu trúc SQLite Database (`.cache/team_brain.db`)](#8-cấu-trúc-sqlite-database-cacheteam_braindb)
+- [9. Luồng xử lý chi tiết & Cơ chế tối ưu (`indexer.py` & `server.py`)](#9-luồng-xử-lý-chi tiết--cơ-chế-tối-ưu-indexerpy--serverpy)
+  - [9.1. Hướng tiếp cận 1: Giải thích trực quan (Dành cho người không chuyên kỹ thuật)](#91-hướng-tiếp-cận-1-giải-thích-trực-quan-dành-cho-người-không-chuyên-kỹ-thuật)
+  - [9.2. Hướng tiếp cận 2: Kiến trúc & Cơ chế tối ưu chuyên sâu (Dành cho Kỹ sư / Developer)](#92-hướng-tiếp-cận-2-kiến-trúc--cơ-chế-tối-ưu-chuyên-sâu-dành-cho-kỹ-sư--developer)
+  - [9.3. So sánh hiệu quả tối ưu: `team-brain-mcp` vs. Đọc `.md` thường vs. Dùng thẳng MCP PostgreSQL](#93-so-sánh-hiệu-quả-tối-ưu-team-brain-mcp-vs-đọc-md-thường-vs-dùng-thẳng-mcp-postgresql)
+- [10. Quy chuẩn tổ chức dữ liệu & viết tài liệu Markdown (`knowledge_base/` & `skills/`)](#10-quy-chuẩn-tổ-chức-dữ-liệu--viết-tài-liệu-markdown-knowledge_base--skills)
+  - [10.1. Quy chuẩn cây danh mục (`knowledge_base/` & `skills/`)](#101-quy-chuẩn-cây-danh-mục-knowledge_base--skills)
+  - [10.2. Quy tắc đặt tên file & liên kết đồ thị (GraphRAG)](#102-quy-tắc-đặt-tên-file--liên-kết-đồ-thị-graphrag)
+  - [10.3. Chuẩn YAML Frontmatter & cấu trúc Heading tối ưu cho Search](#103-chuẩn-yaml-frontmatter--cấu-trúc-heading-tối-ưu-cho-search)
+  - [10.4. Gợi ý Prompt để AI Agent tự nạp & phân loại dữ liệu đúng chuẩn](#104-gợi-ý-prompt-để-ai-agent-tự-nạp--phân-loại-dữ-liệu-đúng-chuẩn)
+- [11. Kiểm thử & Xử lý sự cố](#11-kiểm-thử--xử-lý-sự-cố)
+
+---
+
 ## 1. Tổng quan & Kiến trúc hệ thống
 
 `team-brain-mcp` được thiết kế theo mô hình **"Chunk → Selective Context → Code Search → Graph Expansion"**, giúp AI Agent tra cứu chính xác tài liệu kỹ thuật nội bộ mà không làm phình context window, đồng thời xuất trực tiếp tài liệu bàn giao Word / Excel / PowerPoint.
